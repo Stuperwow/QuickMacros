@@ -105,7 +105,15 @@ end
 -- Macros
 ------------------------------------------------------------------------
 
-local function MaxCharMacros() return MAX_CHARACTER_MACROS or 18 end
+-- The game's limit lives in its macro UI (MAX_CHARACTER_MACROS), which only exists once that UI
+-- has loaded. Only use it for display - the game itself decides whether a macro fits.
+local function MaxCharMacros()
+	if not MAX_CHARACTER_MACROS then
+		local load = (C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn
+		if load then pcall(load, "Blizzard_MacroUI") end
+	end
+	return MAX_CHARACTER_MACROS
+end
 
 local function CharMacroCount()
 	local _, perChar = GetNumMacros()
@@ -124,11 +132,16 @@ local function SaveMacro(name, body)
 		if not ok then return nil, "couldn't update it: " .. tostring(idx) end
 		return idx or existing, "updated \"" .. name .. "\"."
 	end
-	if CharMacroCount() >= MaxCharMacros() then
-		return nil, ("your character macros are full (%d/%d). Delete one in /macro first."):format(CharMacroCount(), MaxCharMacros())
-	end
+	-- Let the game decide if there's room; it refuses when your character macros are full.
+	local before = CharMacroCount()
 	local ok, idx = pcall(CreateMacro, name, QUESTION_ICON, body, true)
-	if not ok or not idx then return nil, "couldn't create it: " .. tostring(idx) end
+	if not ok or not idx or idx == 0 then
+		local max = MaxCharMacros()
+		if max and before >= max then
+			return nil, ("your character macros are full (%d/%d). Delete one in /macro first."):format(before, max)
+		end
+		return nil, "the game wouldn't create it" .. (ok and "" or (": " .. tostring(idx))) .. ". Your character macros may be full - check /macro."
+	end
 	return idx, "created \"" .. name .. "\" in your character macros."
 end
 
@@ -199,7 +212,8 @@ RefreshList = function()
 	for i = #list + 1, #listRows do listRows[i]:Hide() end
 	listChild:SetHeight(math.max(1, #list * 23))
 	win.empty:SetShown(#list == 0)
-	win.count:SetText(("Character macros: %d / %d"):format(CharMacroCount(), MaxCharMacros()))
+	local max = MaxCharMacros()
+	win.count:SetText(max and ("Character macros: %d / %d"):format(CharMacroCount(), max) or ("Character macros: %d"):format(CharMacroCount()))
 end
 
 UpdatePreview = function()
