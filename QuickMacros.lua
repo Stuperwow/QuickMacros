@@ -26,6 +26,59 @@ local TEMPLATES = {
 	{ key = "plain", label = "Plain", desc = "Just casts it - shows the spell's tooltip and cooldown.",
 		body = "#showtooltip\n/cast {spell}" },
 }
+------------------------------------------------------------------------
+-- Warriors: stance dancing
+------------------------------------------------------------------------
+
+local IS_WARRIOR = select(2, UnitClass("player")) == "WARRIOR"
+local STANCES = { "Battle Stance", "Defensive Stance", "Berserker Stance" } -- [stance:1/2/3]
+local STANCE_SHORT = { "Battle", "Defensive", "Berserker" }
+
+-- Which stances each warrior ability can be used in (1 Battle, 2 Defensive, 3 Berserker).
+-- Abilities not listed work in any stance.
+local STANCE_REQ = {
+	["Overpower"] = { 1 }, ["Charge"] = { 1 }, ["Thunder Clap"] = { 1 }, ["Mocking Blow"] = { 1 },
+	["Retaliation"] = { 1 }, ["Sweeping Strikes"] = { 1 },
+	["Revenge"] = { 2 }, ["Taunt"] = { 2 }, ["Disarm"] = { 2 }, ["Shield Wall"] = { 2 },
+	["Shield Block"] = { 2 }, ["Intervene"] = { 2 },
+	["Intercept"] = { 3 }, ["Whirlwind"] = { 3 }, ["Berserker Rage"] = { 3 }, ["Recklessness"] = { 3 },
+	["Pummel"] = { 3 },
+	["Rend"] = { 1, 2 }, ["Shield Bash"] = { 1, 2 },
+	["Hamstring"] = { 1, 3 }, ["Execute"] = { 1, 3 }, ["Victory Rush"] = { 1, 3 },
+}
+
+-- Ready-made warrior macros (shown at the top of the spell list for warriors).
+local COMBOS = {
+	{ name = "Charge / Intercept", macroName = "Charge/Intercept", needs = { "Charge", "Intercept" }, iconSpell = "Charge",
+		desc = "Charge in Battle Stance, Intercept in Berserker. In Defensive it swaps you to Battle first.",
+		body = "#showtooltip\n/cast [stance:1] Charge; [stance:3] Intercept; Battle Stance" },
+	{ name = "Shield Bash / Pummel", macroName = "Bash/Pummel", needs = { "Shield Bash", "Pummel" }, iconSpell = "Shield Bash",
+		desc = "Pummel in Berserker Stance, Shield Bash in Battle or Defensive (needs a shield).",
+		body = "#showtooltip\n/cast [stance:3] Pummel; Shield Bash" },
+}
+
+-- Build the stance-dance macro: cast it if you're in a right stance, otherwise switch to the
+-- first allowed stance (press again to cast - WoW needs two presses to swap and use).
+local function StanceBody(spell, allowed, attack)
+	local list = {}
+	for i = 1, 3 do if allowed[i] then list[#list + 1] = i end end
+	local lines = { "#showtooltip " .. spell }
+	if #list == 0 or #list == 3 then
+		lines[2] = "/cast " .. spell
+	else
+		local cond = {}
+		for _, i in ipairs(list) do cond[#cond + 1] = i end
+		lines[2] = ("/cast [stance:%s] %s; %s"):format(table.concat(cond, "/"), spell, STANCES[list[1]])
+	end
+	if attack then lines[#lines + 1] = "/startattack" end
+	return table.concat(lines, "\n")
+end
+
+if IS_WARRIOR then
+	table.insert(TEMPLATES, 1, { key = "stance", label = "Stance swap", stance = true,
+		desc = "Casts it in the right stance; otherwise swaps you into it - press again to use it." })
+end
+
 local TEMPLATE_BY_KEY = {}
 for _, t in ipairs(TEMPLATES) do TEMPLATE_BY_KEY[t.key] = t end
 
@@ -93,9 +146,21 @@ local function ScanSpellbook()
 		end
 	end
 	table.sort(spells, function(a, b) return a.name < b.name end)
+	if IS_WARRIOR then
+		local have = {}
+		for _, sp in ipairs(spells) do have[sp.name] = sp end
+		for k = #COMBOS, 1, -1 do
+			local c = COMBOS[k]
+			if have[c.needs[1]] or have[c.needs[2]] then
+				local src = have[c.iconSpell] or have[c.needs[1]] or have[c.needs[2]]
+				table.insert(spells, 1, { name = c.name, combo = c, icon = src and src.icon, harmful = true })
+			end
+		end
+	end
 end
 
 local function Suggest(s)
+	if IS_WARRIOR and STANCE_REQ[s.name] then return "stance" end
 	if s.helpful and not s.harmful then return "heal" end
 	if s.harmful then return "attack" end
 	return "plain"
@@ -191,7 +256,10 @@ local function ListRow(i)
 	r:SetScript("OnClick", function(self) SelectSpell(self.spell) end)
 	r:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		if self.spell.spellID and GameTooltip.SetSpellByID then GameTooltip:SetSpellByID(self.spell.spellID) else GameTooltip:SetText(self.spell.name) end
+		if self.spell.combo then
+			GameTooltip:SetText(self.spell.name)
+			GameTooltip:AddLine(self.spell.combo.desc, 1, 1, 1, true)
+		elseif self.spell.spellID and GameTooltip.SetSpellByID then GameTooltip:SetSpellByID(self.spell.spellID) else GameTooltip:SetText(self.spell.name) end
 		GameTooltip:Show()
 	end)
 	r:SetScript("OnLeave", GameTooltip_Hide)
@@ -205,7 +273,7 @@ RefreshList = function()
 		local r = ListRow(i)
 		r.spell = s
 		r.icon:SetTexture(s.icon or QUESTION_ICON)
-		r.text:SetText(s.name)
+		r.text:SetText(s.combo and ("|cffffd200" .. s.name .. "|r") or s.name)
 		r.sel:SetShown(selected == s)
 		r:Show()
 	end
@@ -218,12 +286,27 @@ end
 
 UpdatePreview = function()
 	if not selected then return end
+	local combo = selected.combo
 	local t = TEMPLATE_BY_KEY[win.template] or TEMPLATES[1]
-	win.body:SetText((t.body:gsub("{spell}", function() return selected.name end)))
-	for _, b in ipairs(win.tplButtons) do
-		b:SetChecked(b.key == win.template)
+	if combo then
+		win.body:SetText(combo.body)
+	elseif t.stance then
+		win.body:SetText(StanceBody(selected.name, win.stances, selected.harmful))
+	else
+		win.body:SetText((t.body:gsub("{spell}", function() return selected.name end)))
 	end
-	win.tplDesc:SetText(t.desc)
+	for _, b in ipairs(win.tplButtons) do
+		b:SetChecked(not combo and b.key == win.template)
+		b:SetEnabled(not combo)
+		b:SetAlpha(combo and 0.4 or 1)
+	end
+	win.tplDesc:SetText(combo and combo.desc or t.desc)
+	local showStances = IS_WARRIOR and not combo and t.stance
+	if win.stanceLabel then win.stanceLabel:SetShown(showStances) end
+	for i, c in ipairs(win.stanceChecks) do
+		c:SetShown(showStances)
+		c:SetChecked(win.stances[i] and true or false)
+	end
 	local existing = GetMacroIndexByName(strtrim(win.name:GetText() or ""))
 	win.create:SetText(existing and existing > 0 and "Update macro" or "Create macro")
 end
@@ -232,8 +315,10 @@ SelectSpell = function(s)
 	selected = s
 	win.icon:SetTexture(s.icon or QUESTION_ICON)
 	win.spellName:SetText(s.name)
-	win.template = Suggest(s)
-	win.name:SetText(s.name:sub(1, 16))
+	win.template = s.combo and win.template or Suggest(s)
+	win.stances = {}
+	for _, i in ipairs(STANCE_REQ[s.name] or { 1 }) do win.stances[i] = true end
+	win.name:SetText(s.combo and s.combo.macroName or s.name:sub(1, 16))
 	UpdatePreview()
 	win.right:Show()
 	win.hint:Hide()
@@ -255,7 +340,7 @@ end
 
 local function CreateWindow()
 	win = CreateFrame("Frame", "QuickMacrosFrame", UIParent, "BasicFrameTemplateWithInset")
-	win:SetSize(620, 440)
+	win:SetSize(620, IS_WARRIOR and 480 or 440)
 	win:SetFrameStrata("HIGH")
 	win:SetClampedToScreen(true)
 	win:SetMovable(true)
@@ -347,13 +432,50 @@ local function CreateWindow()
 		end)
 		win.tplButtons[i] = c
 	end
+	local rowsUsed = math.ceil(#TEMPLATES / 2)
+	local descY = -(4 + rowsUsed * 24 + 2)
 	win.tplDesc = right:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	win.tplDesc:SetPoint("TOPLEFT", th, "BOTTOMLEFT", 2, -82)
+	win.tplDesc:SetPoint("TOPLEFT", th, "BOTTOMLEFT", 2, descY)
 	win.tplDesc:SetPoint("RIGHT", -4, 0)
 	win.tplDesc:SetJustifyH("LEFT")
 
+	-- Warriors: which stances the ability is used in (the first ticked one is the one it swaps to)
+	win.stanceChecks = {}
+	if IS_WARRIOR then
+		local sl = right:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		sl:SetPoint("TOPLEFT", th, "BOTTOMLEFT", 2, descY - 34)
+		sl:SetText("Use in:")
+		win.stanceLabel = sl
+		for i = 1, 3 do
+			local c = CreateFrame("CheckButton", nil, right, "UICheckButtonTemplate")
+			c:SetSize(20, 20)
+			for _, k in ipairs({ "Text", "text" }) do
+				local fs = c[k]
+				if type(fs) == "table" and fs.SetText then fs:SetText("") end
+			end
+			c:SetPoint("LEFT", sl, "RIGHT", 6 + (i - 1) * 92, 0)
+			c.label = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+			c.label:SetPoint("LEFT", c, "RIGHT", 1, 0)
+			c.label:SetText(STANCE_SHORT[i])
+			c.index = i
+			c:SetScript("OnClick", function(self)
+				win.stances[self.index] = self:GetChecked() and true or nil
+				UpdatePreview()
+			end)
+			c:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_TOP")
+				GameTooltip:SetText(STANCES[self.index])
+				GameTooltip:AddLine("Tick the stances the ability can be used in. If you're in another stance, the macro swaps you to the first ticked one.", 1, 1, 1, true)
+				GameTooltip:Show()
+			end)
+			c:SetScript("OnLeave", GameTooltip_Hide)
+			win.stanceChecks[i] = c
+		end
+	end
+
+	local nameY = -(48 + 14 - descY + 18 + (IS_WARRIOR and 30 or 0))
 	local nl = right:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	nl:SetPoint("TOPLEFT", 0, -158)
+	nl:SetPoint("TOPLEFT", 0, nameY)
 	nl:SetText("Name")
 	win.name = CreateFrame("EditBox", nil, right, "InputBoxTemplate")
 	win.name:SetSize(160, 20)
@@ -368,10 +490,10 @@ local function CreateWindow()
 	win.name:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 
 	local bl = right:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	bl:SetPoint("TOPLEFT", 0, -186)
+	bl:SetPoint("TOPLEFT", 0, nameY - 28)
 	bl:SetText("Macro  |cff888888(you can edit it)|r")
 	local bg = CreateFrame("Frame", nil, right, "BackdropTemplate")
-	bg:SetPoint("TOPLEFT", 0, -204)
+	bg:SetPoint("TOPLEFT", 0, nameY - 46)
 	bg:SetPoint("RIGHT", -2, 0)
 	bg:SetHeight(110)
 	if bg.SetBackdrop then
@@ -453,9 +575,20 @@ SlashCmdList.QUICKMACROS = function(msg)
 	local t = key and TEMPLATE_BY_KEY[key:lower()]
 	if not t then
 		Print("/qm - open the window   /qm <template> <spell> - e.g. /qm heal Chain Heal")
-		Print("templates: heal, attack, mouseattack, interrupt, self, plain")
+		Print("templates: " .. (IS_WARRIOR and "stance, " or "") .. "heal, attack, mouseattack, interrupt, self, plain")
 		return
 	end
-	local idx, res = SaveMacro(spell:sub(1, 16), (t.body:gsub("{spell}", function() return spell end)))
+	local body
+	if t.stance then
+		if #spells == 0 then ScanSpellbook() end
+		local allowed = {}
+		for _, i in ipairs(STANCE_REQ[spell] or { 1 }) do allowed[i] = true end
+		local harmful = true
+		for _, sp in ipairs(spells) do if sp.name == spell then harmful = sp.harmful end end
+		body = StanceBody(spell, allowed, harmful)
+	else
+		body = (t.body:gsub("{spell}", function() return spell end))
+	end
+	local idx, res = SaveMacro(spell:sub(1, 16), body)
 	Print(res)
 end

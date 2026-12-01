@@ -2,7 +2,7 @@
 ## Title: QuickMacros
 ## Notes: Make character macros in a click: pick a spell, pick a template (heal on mouseover, attack + startattack, ...), done. /qm
 ## Author: Tim
-## Version: 1.0.1
+## Version: 1.1.0
 ## SavedVariables: QuickMacrosDB
 ## IconTexture: Interface\AddOns\QuickMacros\QuickMacros.tga
 

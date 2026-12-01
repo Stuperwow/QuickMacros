@@ -24,6 +24,23 @@ Macros are saved under your **character-specific** macros, with the question-mar
 | **Self cast** | `#showtooltip`<br>`/cast [@player] Lightning Shield` |
 | **Plain** | `#showtooltip`<br>`/cast Ghost Wolf` |
 
+## Warriors: stance dancing
+
+On a warrior you also get:
+
+- **Stance swap** template, picked automatically for abilities that need a stance. If you're in the right stance it casts the ability; if not, it switches you into the right stance, and pressing it again casts it. (WoW needs two presses to swap stance and use an ability.)
+  ```
+  #showtooltip Overpower
+  /cast [stance:1] Overpower; Battle Stance
+  /startattack
+  ```
+  QuickMacros knows which stance each ability needs: Overpower, Charge and Thunder Clap need Battle; Taunt, Revenge and Shield Wall need Defensive; Intercept, Whirlwind and Pummel need Berserker; Execute and Hamstring work in Battle or Berserker; Rend and Shield Bash in Battle or Defensive. The **Use in** checkboxes show it and can be changed. The macro swaps to the **first** ticked stance, so for Execute, untick Battle to make it swap to Berserker instead.
+- **Ready-made combos** at the top of the spell list:
+  - **Charge / Intercept**: Charge in Battle Stance, Intercept in Berserker, and Defensive swaps to Battle.
+    `/cast [stance:1] Charge; [stance:3] Intercept; Battle Stance`
+  - **Shield Bash / Pummel**: Pummel in Berserker, Shield Bash otherwise.
+    `/cast [stance:3] Pummel; Shield Bash`
+
 ## Commands
 
 | Command | What it does |
@@ -31,12 +48,12 @@ Macros are saved under your **character-specific** macros, with the question-mar
 | `/qm` | Open or close the window |
 | `/qm <template> <spell>` | Make one straight from chat, e.g. `/qm heal Chain Heal` or `/qm attack Flame Shock` |
 
-Template names for the chat command: `heal`, `attack`, `mouseattack`, `interrupt`, `self`, `plain`.
+Template names for the chat command: `heal`, `attack`, `mouseattack`, `interrupt`, `self`, `plain`, and on warriors `stance` (e.g. `/qm stance Overpower`).
 
 ## Notes
 
 - Macros can't be created or changed in combat.
-- Character macro slots are limited; the window shows how many you've used. The **Open /macro** button opens the game's macro window if you need to delete some.
+- Character macro slots are limited by the game (30 on current clients); the window shows how many you've used. The **Open /macro** button opens the game's macro window if you need to delete some.
 
 ## Install
 
