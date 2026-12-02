@@ -24,6 +24,24 @@ Macros are saved under your **character-specific** macros, with the question-mar
 | **Self cast** | `#showtooltip`<br>`/cast [@player] Lightning Shield` |
 | **Plain** | `#showtooltip`<br>`/cast Ghost Wolf` |
 
+## Heal options: skip totems and NPCs
+
+With the **Heal / help** template picked, two checkboxes appear under it:
+
+- **Mouseover: group only** heals only the party or raid member under your mouse. Totems, friendly NPCs and strangers are skipped, and the heal falls through to your target or yourself.
+- **Target: group only** heals your target only if they're in your party or raid, otherwise it heals you. Leave it off if you still want to heal a stranger or NPC you've deliberately targeted.
+
+With both ticked you get:
+
+```
+#showtooltip
+/cast [@mouseover, help, nodead, raid] [help, nodead, raid] [@player] Chain Heal
+```
+
+The game has no macro check for "is a player". The closest is `raid`, which is true for anyone in your party or raid and for their pets. So group members' pets can still be healed, and when you're solo the macro just heals your target or you.
+
+Your choice is remembered, and `/qm heal <spell>` uses it too.
+
 ## Warriors: stance dancing
 
 On a warrior you also get:

@@ -13,7 +13,7 @@ local QUESTION_ICON = 134400 -- INV_Misc_QuestionMark: with #showtooltip the spe
 
 -- {spell} is replaced with the spell name.
 local TEMPLATES = {
-	{ key = "heal", label = "Heal / help", desc = "Mouseover friend, else your friendly target, else yourself.",
+	{ key = "heal", label = "Heal / help", heal = true, desc = "Mouseover friend, else your friendly target, else yourself.",
 		body = "#showtooltip\n/cast [@mouseover, help, nodead] [help, nodead] [@player] {spell}" },
 	{ key = "attack", label = "Attack", desc = "Cast it and start auto-attacking.",
 		body = "#showtooltip\n/cast {spell}\n/startattack" },
@@ -77,6 +77,22 @@ end
 if IS_WARRIOR then
 	table.insert(TEMPLATES, 1, { key = "stance", label = "Stance swap", stance = true,
 		desc = "Casts it in the right stance; otherwise swaps you into it - press again to use it." })
+end
+
+-- Heal macro, optionally only for people in your party or raid. There is no macro check for
+-- "is a player", but [raid] is true only for your group (and their pets), so it skips totems,
+-- friendly NPCs and strangers.
+local HEAL_OPTS = {
+	{ key = "healGroupMouseover", label = "Mouseover: group only",
+		tip = "Mouseover heals only land on people in your party or raid (and their pets). Totems, friendly NPCs and strangers are skipped, and it falls through to your target or yourself." },
+	{ key = "healGroupTarget", label = "Target: group only",
+		tip = "Your friendly target is only healed if they're in your party or raid. Otherwise it heals you. Leave this off to still heal a stranger or NPC you've deliberately targeted." },
+}
+local function HealBody(spell, opts)
+	opts = opts or {}
+	local mo = opts.healGroupMouseover and ", raid" or ""
+	local tg = opts.healGroupTarget and ", raid" or ""
+	return ("#showtooltip\n/cast [@mouseover, help, nodead%s] [help, nodead%s] [@player] %s"):format(mo, tg, spell)
 end
 
 local TEMPLATE_BY_KEY = {}
@@ -292,6 +308,8 @@ UpdatePreview = function()
 		win.body:SetText(combo.body)
 	elseif t.stance then
 		win.body:SetText(StanceBody(selected.name, win.stances, selected.harmful))
+	elseif t.heal then
+		win.body:SetText(HealBody(selected.name, db))
 	else
 		win.body:SetText((t.body:gsub("{spell}", function() return selected.name end)))
 	end
@@ -300,7 +318,17 @@ UpdatePreview = function()
 		b:SetEnabled(not combo)
 		b:SetAlpha(combo and 0.4 or 1)
 	end
-	win.tplDesc:SetText(combo and combo.desc or t.desc)
+	local desc = combo and combo.desc or t.desc
+	if not combo and t.heal and (db.healGroupMouseover or db.healGroupTarget) then
+		desc = (db.healGroupMouseover and "Mouseover group member" or "Mouseover friend")
+			.. (db.healGroupTarget and ", else your target if they're in your group" or ", else your friendly target") .. ", else yourself."
+	end
+	win.tplDesc:SetText(desc)
+	local showHeal = not combo and t.heal
+	for i, c in ipairs(win.healChecks or {}) do
+		c:SetShown(showHeal)
+		c:SetChecked(db[HEAL_OPTS[i].key] and true or false)
+	end
 	local showStances = IS_WARRIOR and not combo and t.stance
 	if win.stanceLabel then win.stanceLabel:SetShown(showStances) end
 	for i, c in ipairs(win.stanceChecks) do
@@ -340,7 +368,7 @@ end
 
 local function CreateWindow()
 	win = CreateFrame("Frame", "QuickMacrosFrame", UIParent, "BasicFrameTemplateWithInset")
-	win:SetSize(620, IS_WARRIOR and 480 or 440)
+	win:SetSize(620, 480)
 	win:SetFrameStrata("HIGH")
 	win:SetClampedToScreen(true)
 	win:SetMovable(true)
@@ -473,7 +501,35 @@ local function CreateWindow()
 		end
 	end
 
-	local nameY = -(48 + 14 - descY + 18 + (IS_WARRIOR and 30 or 0))
+	-- Heal template options (same row as the warrior stance boxes; only one set shows at a time)
+	win.healChecks = {}
+	for i, o in ipairs(HEAL_OPTS) do
+		local c = CreateFrame("CheckButton", nil, right, "UICheckButtonTemplate")
+		c:SetSize(20, 20)
+		for _, k in ipairs({ "Text", "text" }) do
+			local fs = c[k]
+			if type(fs) == "table" and fs.SetText then fs:SetText("") end
+		end
+		c:SetPoint("TOPLEFT", th, "BOTTOMLEFT", (i - 1) * 170, descY - 26)
+		c.label = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		c.label:SetPoint("LEFT", c, "RIGHT", 1, 0)
+		c.label:SetText(o.label)
+		c:SetScript("OnClick", function(self)
+			db[o.key] = self:GetChecked() and true or nil
+			UpdatePreview()
+		end)
+		c:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:SetText(o.label)
+			GameTooltip:AddLine(o.tip, 1, 1, 1, true)
+			GameTooltip:Show()
+		end)
+		c:SetScript("OnLeave", GameTooltip_Hide)
+		c:Hide()
+		win.healChecks[i] = c
+	end
+
+	local nameY = -(48 + 14 - descY + 18 + 30)
 	local nl = right:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	nl:SetPoint("TOPLEFT", 0, nameY)
 	nl:SetText("Name")
@@ -579,7 +635,9 @@ SlashCmdList.QUICKMACROS = function(msg)
 		return
 	end
 	local body
-	if t.stance then
+	if t.heal then
+		body = HealBody(spell, db)
+	elseif t.stance then
 		if #spells == 0 then ScanSpellbook() end
 		local allowed = {}
 		for _, i in ipairs(STANCE_REQ[spell] or { 1 }) do allowed[i] = true end
